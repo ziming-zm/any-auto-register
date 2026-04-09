@@ -37,6 +37,7 @@ const SELECT_FIELDS: Record<string, { label: string; value: string }[]> = {
     { label: 'OpenTrashMail', value: 'opentrashmail' },
     { label: 'Freemail（自建 CF Worker）', value: 'freemail' },
     { label: 'CF Worker（自建域名）', value: 'cfworker' },
+    { label: '2925 无限邮箱', value: '2925' },
   ],
   maliapi_auto_domain_strategy: [
     { label: 'balanced', value: 'balanced' },
@@ -236,6 +237,15 @@ const TAB_ITEMS = [
           { key: 'luckmail_domain', label: '邮箱域名（可选）', placeholder: 'outlook.com / gmail.com' },
         ],
       },
+      {
+        title: '2925 无限邮箱',
+        desc: '2925.com 无限邮箱服务，支持 IMAP 收信，支持别名功能',
+        fields: [
+          { key: '2925_username', label: '主账号用户名', placeholder: 'your_username' },
+          { key: '2925_password', label: '密码', secret: true },
+          { key: '2925_domain', label: '邮箱域名', placeholder: '2925.com' },
+        ],
+      },
     ],
   },
   {
@@ -429,6 +439,7 @@ const MAILBOX_SECTION_FIELD_KEY_BY_PROVIDER: Record<string, string> = {
   duckmail: 'duckmail_api_url',
   cfworker: 'cfworker_api_url',
   luckmail: 'luckmail_base_url',
+  '2925': '2925_username',
 }
 
 const MAILBOX_SECTION_INDEX_BY_PROVIDER: Record<string, number> = {

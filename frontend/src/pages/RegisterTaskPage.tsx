@@ -106,6 +106,9 @@ export default function RegisterTaskPage() {
         luckmail_api_key: cfg.luckmail_api_key || '',
         luckmail_email_type: cfg.luckmail_email_type || '',
         luckmail_domain: cfg.luckmail_domain || '',
+        '2925_username': cfg['2925_username'] || '',
+        '2925_password': cfg['2925_password'] || '',
+        '2925_domain': cfg['2925_domain'] || '2925.com',
       })
     })
   }, [form])
@@ -170,6 +173,9 @@ export default function RegisterTaskPage() {
       luckmail_api_key: values.luckmail_api_key,
       luckmail_email_type: values.luckmail_email_type,
       luckmail_domain: values.luckmail_domain,
+      '2925_username': values['2925_username'],
+      '2925_password': values['2925_password'],
+      '2925_domain': values['2925_domain'],
       yescaptcha_key: values.yescaptcha_key,
       solver_url: values.solver_url,
     }
@@ -560,6 +566,19 @@ export default function RegisterTaskPage() {
               </Form.Item>
               <Form.Item name="luckmail_domain" label="邮箱域名（可选）">
                 <Input placeholder="outlook.com" />
+              </Form.Item>
+            </>
+          )}
+          {mailProvider === '2925' && (
+            <>
+              <Form.Item name="2925_username" label="主账号用户名">
+                <Input placeholder="your_username" />
+              </Form.Item>
+              <Form.Item name="2925_password" label="密码">
+                <Input.Password placeholder="your_password" />
+              </Form.Item>
+              <Form.Item name="2925_domain" label="邮箱域名">
+                <Input placeholder="2925.com" />
               </Form.Item>
             </>
           )}

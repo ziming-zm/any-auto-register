@@ -788,6 +788,9 @@ export default function Accounts() {
         luckmail_api_key: cfg.luckmail_api_key,
         luckmail_email_type: cfg.luckmail_email_type,
         luckmail_domain: cfg.luckmail_domain,
+        '2925_username': cfg['2925_username'],
+        '2925_password': cfg['2925_password'],
+        '2925_domain': cfg['2925_domain'],
       }
       const chatgptRegistrationRequestAdapter =
         buildChatGPTRegistrationRequestAdapter(

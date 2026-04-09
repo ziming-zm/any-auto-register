@@ -330,6 +330,13 @@ def create_mailbox(
             domain=extra.get("luckmail_domain", ""),
             proxy=proxy,
         )
+    elif provider == "2925":
+        return TwoNineTwoFiveMailbox(
+            username=extra.get("2925_username", ""),
+            password=extra.get("2925_password", ""),
+            domain=extra.get("2925_domain", "2925.com"),
+            proxy=proxy,
+        )
     elif provider in {"outlook", "microsoft"}:
         return OutlookMailbox(
             imap_server=extra.get("outlook_imap_server", ""),
@@ -4171,3 +4178,190 @@ class FreemailMailbox(BaseMailbox):
             poll_interval=3,
             poll_once=poll_once,
         )
+
+
+class TwoNineTwoFiveMailbox(BaseMailbox):
+    """
+    2925 无限邮箱服务
+    支持 IMAP/POP3/SMTP 协议
+    官网: https://2925.com
+    支持别名功能：主账号 user@2925.com，可生成子邮箱 user+anything@2925.com
+    """
+
+    IMAP_SERVER = "imap.2925.com"
+    IMAP_PORT = 143
+    POP3_SERVER = "pop3.2925.com"
+    POP3_PORT = 110
+    SMTP_SERVER = "smtp.2925.com"
+    SMTP_PORT = 25
+
+    def __init__(
+        self,
+        username: str = "",
+        password: str = "",
+        domain: str = "2925.com",
+        proxy: str = None,
+    ):
+        self.username = str(username or "").strip()
+        self.password = str(password or "").strip()
+        self.domain = str(domain or "2925.com").strip().lstrip("@")
+        self.proxy = build_requests_proxy_config(proxy)
+        self._session = None
+        self._email = None
+
+    def _get_imap_connection(self):
+        import imaplib
+
+        if not self.username or not self.password:
+            raise RuntimeError(
+                "2925 邮箱未配置：请在全局设置中填写 2925_username 和 2925_password"
+            )
+
+        try:
+            # 使用 IMAP4 (非 SSL)
+            imap_conn = imaplib.IMAP4(self.IMAP_SERVER, self.IMAP_PORT, timeout=30)
+            imap_conn.login(self.username, self.password)
+            return imap_conn
+        except Exception as exc:
+            raise RuntimeError(f"2925 邮箱 IMAP 登录失败: {exc}")
+
+    def get_email(self) -> MailboxAccount:
+        """生成一个随机子邮箱地址"""
+        if not self.username or not self.password:
+            raise RuntimeError(
+                "2925 邮箱未配置：请在全局设置中填写 2925_username 和 2925_password"
+            )
+
+        # 生成随机后缀
+        import string
+
+        suffix = "".join(random.choices(string.ascii_lowercase + string.digits, k=8))
+        email = f"{self.username}+{suffix}@{self.domain}"
+
+        self._email = email
+        self._log(f"[2925] 生成邮箱: {email}")
+        return MailboxAccount(
+            email=email,
+            account_id=email,
+            extra={"password": self.password},
+        )
+
+    def get_current_ids(self, account: MailboxAccount) -> set:
+        """获取当前邮件 ID 集合"""
+        try:
+            imap_conn = self._get_imap_connection()
+            try:
+                # 选择 INBOX
+                status, _ = imap_conn.select("INBOX")
+                if status != "OK":
+                    return set()
+
+                # 搜索所有邮件
+                status, message_ids = imap_conn.search(None, "ALL")
+                if status != "OK":
+                    return set()
+
+                ids = message_ids[0].split()
+                return {mid.decode() if isinstance(mid, bytes) else mid for mid in ids}
+            finally:
+                try:
+                    imap_conn.logout()
+                except Exception:
+                    pass
+        except Exception as exc:
+            self._log(f"[2925] 获取当前邮件 ID 失败: {exc}")
+            return set()
+
+    def wait_for_code(
+        self,
+        account: MailboxAccount,
+        keyword: str = "",
+        timeout: int = 120,
+        before_ids: set = None,
+        code_pattern: str = None,
+        **kwargs,
+    ) -> str:
+        """等待并返回验证码"""
+        seen = set(before_ids or [])
+        exclude_codes = {
+            str(code).strip()
+            for code in (kwargs.get("exclude_codes") or set())
+            if str(code or "").strip()
+        }
+
+        def poll_once() -> Optional[str]:
+            try:
+                imap_conn = self._get_imap_connection()
+                try:
+                    # 选择 INBOX
+                    status, _ = imap_conn.select("INBOX")
+                    if status != "OK":
+                        return None
+
+                    # 搜索所有新邮件
+                    status, message_ids = imap_conn.search(None, "ALL")
+                    if status != "OK":
+                        return None
+
+                    ids = message_ids[0].split()
+                    for mid in ids:
+                        mid_str = mid.decode() if isinstance(mid, bytes) else mid
+                        if mid_str in seen:
+                            continue
+                        seen.add(mid_str)
+
+                        # 获取邮件内容
+                        status, msg_data = imap_conn.fetch(mid, "(RFC822)")
+                        if status != "OK":
+                            continue
+
+                        # 解析邮件
+                        from email import message_from_bytes
+
+                        msg = message_from_bytes(msg_data[0][1])
+                        subject = msg.get("Subject", "")
+                        from_addr = msg.get("From", "")
+
+                        # 提取邮件正文
+                        body = ""
+                        if msg.is_multipart():
+                            for part in msg.walk():
+                                if part.get_content_type() == "text/plain":
+                                    payload = part.get_payload(decode=True)
+                                    if payload:
+                                        body = payload.decode(
+                                            "utf-8", errors="ignore"
+                                        )
+                                        break
+                        else:
+                            payload = msg.get_payload(decode=True)
+                            if payload:
+                                body = payload.decode("utf-8", errors="ignore")
+
+                        # 组合文本用于验证码提取
+                        text = f"{subject} {body}"
+
+                        # 提取验证码
+                        code = self._safe_extract(text, code_pattern)
+                        if code:
+                            if code in exclude_codes:
+                                continue
+                            self._log(
+                                f"[2925] 提取验证码成功: {code}, subject: {subject}"
+                            )
+                            return code
+                finally:
+                    try:
+                        imap_conn.logout()
+                    except Exception:
+                        pass
+            except Exception as exc:
+                self._log(f"[2925] 获取邮件异常: {exc}")
+            return None
+
+        return self._run_polling_wait(
+            timeout=timeout,
+            poll_interval=5,
+            poll_once=poll_once,
+        )
+
